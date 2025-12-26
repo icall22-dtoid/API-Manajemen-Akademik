@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grades - Academic System</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+
+<body class="bg-light">
+
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <div class="container">
+            <a class="navbar-brand" href="#">Academic System</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item"><a class="nav-link" href="dashboard.html">Dashboard</a></li>
+                    <li class="nav-item"><a class="nav-link" href="students.html">Students</a></li>
+                    <li class="nav-item"><a class="nav-link" href="courses.html">Courses</a></li>
+                    <li class="nav-item"><a class="nav-link active" href="grades.html">Grades</a></li>
+                </ul>
+                <button class="btn btn-outline-light" onclick="logout()">Logout</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2>Grades</h2>
+            <button class="btn btn-primary" onclick="openModal()">Add Grade</button>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-body">
+                <h5 class="card-title">Filter</h5>
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <select id="filterStudent" class="form-select" onchange="filterGrades('student')">
+                            <option value="">Select Student to Filter</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <button class="btn btn-secondary" onclick="loadGrades()">Reset Filter</button>
+                    </div>
+                    <div class="col-md-4 text-end">
+                        <h4 id="gpaDisplay" class="text-primary" style="display:none;">GPA: <span
+                                id="gpaValue">0.00</span></h4>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="alert-placeholder"></div>
+
+        <div class="table-responsive">
+            <table class="table table-striped table-hover bg-white">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Student</th>
+                        <th>Course</th>
+                        <th>Grade</th>
+                        <th>Semester</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="gradesTableBody">
+                    <!-- Data will be loaded here -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Modal -->
+    <div class="modal fade" id="gradeModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalTitle">Add Grade</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="gradeForm">
+                        <input type="hidden" id="gradeId">
+                        <div class="mb-3">
+                            <label for="studentId" class="form-label">Student</label>
+                            <select class="form-select" id="studentId" required>
+                                <option value="">Select Student</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="courseId" class="form-label">Course</label>
+                            <select class="form-select" id="courseId" required>
+                                <option value="">Select Course</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="grade" class="form-label">Grade</label>
+                            <select class="form-select" id="grade" required>
+                                <option value="A">A</option>
+                                <option value="B">B</option>
+                                <option value="C">C</option>
+                                <option value="D">D</option>
+                                <option value="E">E</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="semester" class="form-label">Semester</label>
+                            <input type="text" class="form-control" id="semester" placeholder="e.g. 2023/2024 Genap"
+                                required>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-primary" onclick="saveGrade()">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/app.js"></script>
+    <script>
+        checkAuth();
+        let modal;
+        let studentsMap = {};
+        let coursesMap = {};
+
+        async function init() {
+            // Load Students and Courses for Dropdowns
+            const [studentsRes, coursesRes] = await Promise.all([
+                request('/students'),
+                request('/courses')
+            ]);
+
+            if (studentsRes && coursesRes) {
+                const students = await studentsRes.json();
+                const courses = await coursesRes.json();
+
+                const studentSelect = document.getElementById('studentId');
+                const filterStudent = document.getElementById('filterStudent');
+                const courseSelect = document.getElementById('courseId');
+
+                students.forEach(s => {
+                    studentsMap[s.id] = s.name;
+                    studentSelect.innerHTML += `<option value="${s.id}">${s.nim} - ${s.name}</option>`;
+                    filterStudent.innerHTML += `<option value="${s.id}">${s.nim} - ${s.name}</option>`;
+                });
+
+                courses.forEach(c => {
+                    coursesMap[c.id] = c.name;
+                    courseSelect.innerHTML += `<option value="${c.id}">${c.code} - ${c.name}</option>`;
+                });
+            }
+
+            loadGrades();
+        }
+
+        async function loadGrades() {
+            document.getElementById('gpaDisplay').style.display = 'none';
+
+            const response = await request('/grades');
+            if (response) {
+                const grades = await response.json();
+                renderTable(grades);
+            }
+        }
+
+        async function filterGrades(type) {
+            let response;
+            if (type === 'student') {
+                const studentId = document.getElementById('filterStudent').value;
+                if (!studentId) {
+                    loadGrades();
+                    return;
+                }
+                response = await request(`/grades/student/${studentId}`);
+            }
+
+            if (response) {
+                const data = await response.json();
+                // Data structure from specific filter might include GPA
+                if (data.gpa !== undefined) {
+                    renderTable(data.grades);
+                    document.getElementById('gpaDisplay').style.display = 'block';
+                    document.getElementById('gpaValue').innerText = data.gpa;
+                } else {
+                    renderTable(data);
+                }
+            }
+        }
+
+        function renderTable(grades) {
+            const tbody = document.getElementById('gradesTableBody');
+            tbody.innerHTML = '';
+
+            if (Array.isArray(grades)) {
+                grades.forEach(g => {
+                    // If filtered, names might be joined or missing, handle carefully
+                    // But our API /grades returns joins so we are good.
+                    // Filtered API also returns joins.
+                    const studentName = g.student_name || studentsMap[g.student_id] || 'Unknown';
+                    const courseName = g.course_name || coursesMap[g.course_id] || 'Unknown';
+
+                    tbody.innerHTML += `
+                    <tr>
+                        <td>${g.id}</td>
+                        <td>${studentName}</td>
+                        <td>${courseName}</td>
+                        <td><span class="badge bg-${getGradeColor(g.grade)}">${g.grade}</span></td>
+                        <td>${g.semester}</td>
+                        <td>
+                            <button class="btn btn-sm btn-info text-white" onclick="editGrade(${g.id}, ${g.student_id}, ${g.course_id}, '${g.grade}', '${g.semester}')">Edit</button>
+                            <button class="btn btn-sm btn-danger" onclick="deleteGrade(${g.id})">Delete</button>
+                        </td>
+                    </tr>
+                `;
+                });
+            }
+        }
+
+        function getGradeColor(grade) {
+            if (grade === 'A') return 'success';
+            if (grade === 'B') return 'primary';
+            if (grade === 'C') return 'warning';
+            return 'danger';
+        }
+
+        function openModal() {
+            document.getElementById('gradeForm').reset();
+            document.getElementById('gradeId').value = '';
+            document.getElementById('studentId').disabled = false;
+            document.getElementById('courseId').disabled = false;
+            document.getElementById('modalTitle').innerText = 'Add Grade';
+            modal = new bootstrap.Modal(document.getElementById('gradeModal'));
+            modal.show();
+        }
+
+        function editGrade(id, studentId, courseId, grade, semester) {
+            document.getElementById('gradeId').value = id;
+            document.getElementById('studentId').value = studentId;
+            document.getElementById('courseId').value = courseId;
+            document.getElementById('grade').value = grade;
+            document.getElementById('semester').value = semester;
+
+            // Disable changing student/course when editing to simplify logic (as API might not expect it)
+            document.getElementById('studentId').disabled = true;
+            document.getElementById('courseId').disabled = true;
+
+            document.getElementById('modalTitle').innerText = 'Edit Grade';
+            modal = new bootstrap.Modal(document.getElementById('gradeModal'));
+            modal.show();
+        }
+
+        async function saveGrade() {
+            const id = document.getElementById('gradeId').value;
+            const studentId = document.getElementById('studentId').value;
+            const courseId = document.getElementById('courseId').value;
+            const grade = document.getElementById('grade').value;
+            const semester = document.getElementById('semester').value;
+
+            const data = { student_id: studentId, course_id: courseId, grade, semester };
+            let response;
+
+            if (id) {
+                // PUT request updates grade/semester
+                response = await request(`/grades/${id}`, 'PUT', data);
+            } else {
+                response = await request('/grades', 'POST', data);
+            }
+
+            if (response) {
+                if (response.ok) {
+                    modal.hide();
+                    // Refresh list with current filter
+                    const currentFilter = document.getElementById('filterStudent').value;
+                    if (currentFilter) {
+                        filterGrades('student');
+                    } else {
+                        loadGrades();
+                    }
+                    showAlert(id ? "Grade updated" : "Grade added", 'success');
+                } else {
+                    const resData = await response.json();
+                    alert(resData.message);
+                }
+            }
+        }
+
+        async function deleteGrade(id) {
+            if (confirm("Are you sure?")) {
+                const response = await request(`/grades/${id}`, 'DELETE');
+                if (response && response.ok) {
+                    const currentFilter = document.getElementById('filterStudent').value;
+                    if (currentFilter) {
+                        filterGrades('student');
+                    } else {
+                        loadGrades();
+                    }
+                    showAlert("Grade deleted", 'success');
+                }
+            }
+        }
+
+        init();
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+
+</html>
